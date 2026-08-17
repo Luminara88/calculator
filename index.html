@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Calculator</title>
+<meta name="theme-color" content="#1c1c1e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Calculator">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  :root {
+    --bg: #1c1c1e;
+    --display-fg: #ffffff;
+    --key-fn: #a5a5a5;
+    --key-fn-fg: #1c1c1e;
+    --key-op: #ff9f0a;
+    --key-op-fg: #ffffff;
+    --key-num: #333333;
+    --key-num-fg: #ffffff;
+    --key-active: #d4d4d2;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    overscroll-behavior: none;
+    user-select: none;
+  }
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .display {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: flex-end;
+    padding: 0 24px 12px;
+    min-height: 100px;
+  }
+  .display .history {
+    color: var(--key-fn);
+    font-size: 22px;
+    min-height: 28px;
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: nowrap;
+    unicode-bidi: plaintext;
+  }
+  .display .result {
+    color: var(--display-fg);
+    font-size: 72px;
+    font-weight: 300;
+    line-height: 1.1;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    unicode-bidi: plaintext;
+  }
+  .keys {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    padding: 0 12px 12px;
+  }
+  button {
+    appearance: none;
+    border: none;
+    outline: none;
+    font-size: 30px;
+    font-weight: 500;
+    border-radius: 50%;
+    aspect-ratio: 1 / 1;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--key-num);
+    color: var(--key-num-fg);
+    transition: filter 0.1s ease;
+  }
+  button:active {
+    filter: brightness(1.3);
+  }
+  button.fn {
+    background: var(--key-fn);
+    color: var(--key-fn-fg);
+  }
+  button.op {
+    background: var(--key-op);
+    color: var(--key-op-fg);
+    font-size: 36px;
+  }
+  button.op.active {
+    background: var(--key-active);
+    color: var(--key-op);
+  }
+  button.zero {
+    grid-column: span 2;
+    border-radius: 40px;
+    aspect-ratio: auto;
+    justify-content: flex-start;
+    padding-left: 32px;
+  }
+  @media (min-width: 500px) {
+    .app { max-width: 480px; margin: 0 auto; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="display">
+    <div class="history" id="history">&nbsp;</div>
+    <div class="result" id="result">0</div>
+  </div>
+  <div class="keys">
+    <button class="fn" data-action="clear" id="clearBtn">AC</button>
+    <button class="fn" data-action="sign">±</button>
+    <button class="fn" data-action="percent">%</button>
+    <button class="op" data-action="divide">÷</button>
+
+    <button data-action="num" data-value="7">7</button>
+    <button data-action="num" data-value="8">8</button>
+    <button data-action="num" data-value="9">9</button>
+    <button class="op" data-action="multiply">×</button>
+
+    <button data-action="num" data-value="4">4</button>
+    <button data-action="num" data-value="5">5</button>
+    <button data-action="num" data-value="6">6</button>
+    <button class="op" data-action="subtract">−</button>
+
+    <button data-action="num" data-value="1">1</button>
+    <button data-action="num" data-value="2">2</button>
+    <button data-action="num" data-value="3">3</button>
+    <button class="op" data-action="add">+</button>
+
+    <button class="zero" data-action="num" data-value="0">0</button>
+    <button data-action="decimal">.</button>
+    <button class="op" data-action="equals">=</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  const resultEl = document.getElementById('result');
+  const historyEl = document.getElementById('history');
+  const clearBtn = document.getElementById('clearBtn');
+  const opButtons = document.querySelectorAll('button.op[data-action]');
+
+  let current = '0';
+  let previous = null;
+  let operator = null;
+  let overwrite = true;
+  let history = '';
+
+  const MAX_DIGITS = 12;
+
+  function formatNumber(numStr) {
+    if (numStr === 'Error') return numStr;
+    const neg = numStr.startsWith('-');
+    let s = neg ? numStr.slice(1) : numStr;
+    let [intPart, decPart] = s.split('.');
+    intPart = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    let out = intPart + (decPart !== undefined ? '.' + decPart : '');
+    return (neg ? '-' : '') + out;
+  }
+
+  const MAX_FONT = 72;
+  const MIN_FONT = 28;
+
+  function autoFitFont() {
+    let size = MAX_FONT;
+    resultEl.style.fontSize = size + 'px';
+    const containerWidth = resultEl.parentElement.clientWidth - 48;
+    while (resultEl.scrollWidth > containerWidth && size > MIN_FONT) {
+      size -= 2;
+      resultEl.style.fontSize = size + 'px';
+    }
+  }
+
+  function updateDisplay() {
+    resultEl.textContent = formatNumber(current);
+    historyEl.textContent = history || ' ';
+    autoFitFont();
+    clearBtn.textContent = overwrite && current === '0' && previous === null ? 'AC' : 'C';
+    opButtons.forEach(b => b.classList.remove('active'));
+    if (operator) {
+      const map = { add: '+', subtract: '−', multiply: '×', divide: '÷' };
+      const btn = document.querySelector(`button[data-action="${operator}"]`);
+      if (btn && overwrite) btn.classList.add('active');
+    }
+  }
+
+  function clearAll() {
+    current = '0';
+    previous = null;
+    operator = null;
+    overwrite = true;
+    history = '';
+    updateDisplay();
+  }
+
+  function inputDigit(d) {
+    if (overwrite) {
+      current = d === '0' ? '0' : d;
+      overwrite = false;
+    } else {
+      const digitCount = current.replace(/[^0-9]/g, '').length;
+      if (digitCount >= MAX_DIGITS) return;
+      current = current === '0' ? d : current + d;
+    }
+    updateDisplay();
+  }
+
+  function inputDecimal() {
+    if (overwrite) {
+      current = '0.';
+      overwrite = false;
+      updateDisplay();
+      return;
+    }
+    if (!current.includes('.')) {
+      current += '.';
+      updateDisplay();
+    }
+  }
+
+  function toggleSign() {
+    if (current === '0') return;
+    current = current.startsWith('-') ? current.slice(1) : '-' + current;
+    updateDisplay();
+  }
+
+  function percent() {
+    const val = parseFloat(current);
+    if (isNaN(val)) return;
+    current = String(val / 100);
+    overwrite = true;
+    updateDisplay();
+  }
+
+  function compute(a, b, op) {
+    switch (op) {
+      case 'add': return a + b;
+      case 'subtract': return a - b;
+      case 'multiply': return a * b;
+      case 'divide': return b === 0 ? NaN : a / b;
+      default: return b;
+    }
+  }
+
+  function trimResult(num) {
+    if (!isFinite(num)) return 'Error';
+    let s = num.toPrecision(12);
+    if (s.includes('.')) {
+      s = s.replace(/0+$/, '').replace(/\.$/, '');
+    }
+    if (Math.abs(num) >= 1e12 || (Math.abs(num) < 1e-9 && num !== 0)) {
+      s = num.toExponential(6);
+    }
+    return s;
+  }
+
+  const opSymbols = { add: '+', subtract: '−', multiply: '×', divide: '÷' };
+
+  function setOperator(op) {
+    if (operator && !overwrite) {
+      equals();
+      previous = parseFloat(current);
+    } else {
+      previous = parseFloat(current);
+    }
+    operator = op;
+    overwrite = true;
+    history = formatNumber(current) + ' ' + opSymbols[op];
+    updateDisplay();
+  }
+
+  function equals() {
+    if (operator === null || previous === null) return;
+    const a = previous;
+    const b = parseFloat(current);
+    const fullExpr = formatNumber(String(a)) + ' ' + opSymbols[operator] + ' ' + formatNumber(current) + ' =';
+    const result = compute(a, b, operator);
+    current = trimResult(result);
+    history = fullExpr;
+    previous = null;
+    operator = null;
+    overwrite = true;
+    updateDisplay();
+  }
+
+  document.querySelectorAll('button[data-action]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const action = btn.dataset.action;
+      switch (action) {
+        case 'num': inputDigit(btn.dataset.value); break;
+        case 'decimal': inputDecimal(); break;
+        case 'clear': clearAll(); break;
+        case 'sign': toggleSign(); break;
+        case 'percent': percent(); break;
+        case 'add': case 'subtract': case 'multiply': case 'divide':
+          setOperator(action); break;
+        case 'equals': equals(); break;
+      }
+    });
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key >= '0' && e.key <= '9') inputDigit(e.key);
+    else if (e.key === '.') inputDecimal();
+    else if (e.key === '+') setOperator('add');
+    else if (e.key === '-') setOperator('subtract');
+    else if (e.key === '*') setOperator('multiply');
+    else if (e.key === '/') { e.preventDefault(); setOperator('divide'); }
+    else if (e.key === 'Enter' || e.key === '=') equals();
+    else if (e.key === 'Escape') clearAll();
+    else if (e.key === 'Backspace') {
+      if (!overwrite && current.length > 1) {
+        current = current.slice(0, -1);
+      } else {
+        current = '0';
+        overwrite = true;
+      }
+      updateDisplay();
+    }
+    else if (e.key === '%') percent();
+  });
+
+  updateDisplay();
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('service-worker.js').catch(() => {});
+    });
+  }
+})();
+</script>
+</body>
+</html>
